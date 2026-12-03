@@ -7,12 +7,14 @@ from .views import (
     CompanyViewSet,
     JobViewSet,
     RegisterView,
+    ResumeViewSet,
 )
 
 router = DefaultRouter()
 router.register("companies", CompanyViewSet, basename="company")
 router.register("jobs", JobViewSet, basename="job")
 router.register("applications", ApplicationViewSet, basename="application")
+router.register("resumes", ResumeViewSet, basename="resume")
 
 urlpatterns = [
     path("auth/register/", RegisterView.as_view(), name="register"),
@@ -20,3 +22,5 @@ urlpatterns = [
     path("auth/refresh/", TokenRefreshView.as_view(), name="token_refresh"),
     path("", include(router.urls)),
 ]
+
+

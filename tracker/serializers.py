@@ -1,7 +1,7 @@
 from django.contrib.auth.models import User
 from rest_framework import serializers
 
-from .models import Application, Company, Job
+from .models import Application, Company, Job, Resume
 
 
 class RegisterSerializer(serializers.ModelSerializer):
@@ -45,3 +45,10 @@ class ApplicationSerializer(serializers.ModelSerializer):
         if job.user != self.context["request"].user:
             raise serializers.ValidationError("You can only use your own jobs.")
         return job
+
+
+class ResumeSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = Resume
+        fields = ["id", "file", "extracted_skills", "uploaded_at"]
+        read_only_fields = ["extracted_skills", "uploaded_at"]

@@ -1,13 +1,16 @@
 from rest_framework import filters, generics, viewsets
+from rest_framework.parsers import FormParser, MultiPartParser
 from rest_framework.permissions import AllowAny
 
-from .models import Application, Company, Job, StatusHistory
+from .models import Application, Company, Job, Resume, StatusHistory
 from .serializers import (
     ApplicationSerializer,
     CompanySerializer,
     JobSerializer,
     RegisterSerializer,
+    ResumeSerializer,
 )
+from .skills import extract_text, find_skills
 
 
 class RegisterView(generics.CreateAPIView):
@@ -77,3 +80,17 @@ class ApplicationViewSet(viewsets.ModelViewSet):
                 old_status=old_status,
                 new_status=application.status,
             )
+
+
+class ResumeViewSet(viewsets.ModelViewSet):
+    serializer_class = ResumeSerializer
+    parser_classes = [MultiPartParser, FormParser]
+
+    def get_queryset(self):
+        return Resume.objects.filter(user=self.request.user).order_by("-uploaded_at")
+
+    def perform_create(self, serializer):
+        resume = serializer.save(user=self.request.user)
+        text = extract_text(resume.file.path)
+        resume.extracted_skills = find_skills(text)
+        resume.save()
