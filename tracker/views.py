@@ -12,7 +12,14 @@ from .serializers import (
     RegisterSerializer,
     ResumeSerializer,
 )
-from .skills import extract_text, find_skills, match_skills
+from .skills import extract_text, find_skills,match_skills
+
+from datetime import timedelta
+
+from django.db.models import Count
+from django.utils import timezone
+from rest_framework.views import APIView
+
 
 
 class RegisterView(generics.CreateAPIView):
@@ -117,3 +124,48 @@ class ResumeViewSet(viewsets.ModelViewSet):
         text = extract_text(resume.file.path)
         resume.extracted_skills = find_skills(text)
         resume.save()
+
+
+class AnalyticsView(APIView):
+    def get(self, request):
+        applications = Application.objects.filter(job__user=request.user)
+        total = applications.count()
+
+        # Applications per status, in one query
+        status_counts = {s: 0 for s in Application.Status.values}
+        for row in applications.values("status").annotate(n=Count("id")):
+            status_counts[row["status"]] = row["n"]
+
+        # Response rate: anything beyond "applied" counts as a response
+        responded = total - status_counts["applied"]
+        response_rate = round(responded / total * 100) if total else 0
+
+        # Applications per week for the last 8 weeks
+        since = timezone.now().date() - timedelta(weeks=8)
+        weekly = {}
+        for d in applications.filter(applied_date__gte=since).values_list(
+            "applied_date", flat=True
+        ):
+            week_start = d - timedelta(days=d.weekday())
+            weekly[str(week_start)] = weekly.get(str(week_start), 0) + 1
+
+        # Average days from applying to the first move to "interview"
+        history = StatusHistory.objects.filter(
+            application__job__user=request.user,
+            new_status="interview",
+        ).select_related("application")
+        days = [
+            (h.changed_at.date() - h.application.applied_date).days
+            for h in history
+        ]
+        avg_days = round(sum(days) / len(days), 1) if days else None
+
+        return Response(
+            {
+                "total_applications": total,
+                "by_status": status_counts,
+                "response_rate_percent": response_rate,
+                "applications_per_week": dict(sorted(weekly.items())),
+                "avg_days_to_interview": avg_days,
+            }
+        )
