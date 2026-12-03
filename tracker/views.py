@@ -1,6 +1,8 @@
 from rest_framework import filters, generics, viewsets
+from rest_framework.decorators import action
 from rest_framework.parsers import FormParser, MultiPartParser
 from rest_framework.permissions import AllowAny
+from rest_framework.response import Response
 
 from .models import Application, Company, Job, Resume, StatusHistory
 from .serializers import (
@@ -10,7 +12,7 @@ from .serializers import (
     RegisterSerializer,
     ResumeSerializer,
 )
-from .skills import extract_text, find_skills
+from .skills import extract_text, find_skills, match_skills
 
 
 class RegisterView(generics.CreateAPIView):
@@ -42,6 +44,29 @@ class JobViewSet(viewsets.ModelViewSet):
     def perform_create(self, serializer):
         serializer.save(user=self.request.user)
 
+    @action(detail=True, methods=["get"])
+    def match(self, request, pk=None):
+        job = self.get_object()
+
+        # Use ?resume=<id> if given, otherwise the latest resume
+        resumes = Resume.objects.filter(user=request.user)
+        resume_id = request.query_params.get("resume")
+        if resume_id:
+            resumes = resumes.filter(id=resume_id)
+        resume = resumes.order_by("-uploaded_at").first()
+
+        if resume is None:
+            return Response(
+                {"detail": "Upload a resume first."}, status=400
+            )
+
+        # Use the job's required skills, or find skills in its description
+        job_skills = job.required_skills or find_skills(job.description)
+        result = match_skills(resume.extracted_skills, job_skills)
+        result["job"] = job.title
+        result["resume_id"] = resume.id
+        return Response(result)
+
 
 class ApplicationViewSet(viewsets.ModelViewSet):
     serializer_class = ApplicationSerializer
@@ -56,7 +81,6 @@ class ApplicationViewSet(viewsets.ModelViewSet):
             .order_by("-applied_date", "-id")
         )
 
-        # Filters from the URL, e.g. ?status=interview&applied_after=2026-12-01
         params = self.request.query_params
         status = params.get("status")
         applied_after = params.get("applied_after")
@@ -71,7 +95,6 @@ class ApplicationViewSet(viewsets.ModelViewSet):
         return queryset
 
     def perform_update(self, serializer):
-        # Log every status change in StatusHistory
         old_status = serializer.instance.status
         application = serializer.save()
         if old_status != application.status:

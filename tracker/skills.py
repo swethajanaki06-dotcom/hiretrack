@@ -28,3 +28,19 @@ def find_skills(text):
         if re.search(pattern, text):
             found.append(skill)
     return found
+
+
+def match_skills(resume_skills, job_skills):
+    resume_set = {s.lower().strip() for s in resume_skills}
+
+    job_list = []
+    for s in job_skills:
+        s = s.lower().strip()
+        if s and s not in job_list:
+            job_list.append(s)
+
+    matched = [s for s in job_list if s in resume_set]
+    missing = [s for s in job_list if s not in resume_set]
+    score = round(len(matched) / len(job_list) * 100) if job_list else 0
+
+    return {"score": score, "matched": matched, "missing": missing}
