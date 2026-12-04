@@ -13,6 +13,7 @@ from .serializers import (
     ResumeSerializer,
 )
 from .skills import extract_text, find_skills,match_skills
+from .reminders import get_followups
 
 from datetime import timedelta
 
@@ -169,3 +170,17 @@ class AnalyticsView(APIView):
                 "avg_days_to_interview": avg_days,
             }
         )
+
+
+
+class FollowUpView(APIView):
+    def get(self, request):
+        try:
+            days = int(request.query_params.get("days", 7))
+        except ValueError:
+            return Response({"detail": "days must be a number."}, status=400)
+
+        items = get_followups(user=request.user, days=days)
+        for item in items:
+            item.pop("user_id")
+        return Response({"days": days, "count": len(items), "followups": items})

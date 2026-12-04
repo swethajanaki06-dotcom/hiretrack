@@ -6,6 +6,7 @@ from .views import (
     AnalyticsView,
     ApplicationViewSet,
     CompanyViewSet,
+    FollowUpView,
     JobViewSet,
     RegisterView,
     ResumeViewSet,
@@ -21,7 +22,7 @@ urlpatterns = [
     path("auth/register/", RegisterView.as_view(), name="register"),
     path("auth/login/", TokenObtainPairView.as_view(), name="login"),
     path("auth/refresh/", TokenRefreshView.as_view(), name="token_refresh"),
-        path("analytics/", AnalyticsView.as_view(), name="analytics"),
+    path("analytics/", AnalyticsView.as_view(), name="analytics"),
+    path("followups/", FollowUpView.as_view(), name="followups"),
+    path("", include(router.urls)),
 ]
-
-
