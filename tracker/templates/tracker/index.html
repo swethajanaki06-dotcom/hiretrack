@@ -1,0 +1,263 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>HireTrack</title>
+<style>
+  body { font-family: Arial, sans-serif; background: #f4f6f8; margin: 0; color: #222; }
+  header { background: #2d4a7a; color: #fff; padding: 14px 24px; display: flex; justify-content: space-between; align-items: center; }
+  main { max-width: 1000px; margin: 20px auto; padding: 0 16px; }
+  .card { background: #fff; border-radius: 8px; padding: 16px; margin-bottom: 16px; box-shadow: 0 1px 3px rgba(0,0,0,.12); }
+  h2 { margin-top: 0; font-size: 18px; }
+  input, select, button { padding: 8px; margin: 4px 4px 4px 0; border: 1px solid #bbb; border-radius: 4px; font-size: 14px; }
+  button { background: #2d4a7a; color: #fff; border: none; cursor: pointer; }
+  button.small { padding: 4px 8px; font-size: 12px; }
+  table { width: 100%; border-collapse: collapse; }
+  th, td { text-align: left; padding: 8px; border-bottom: 1px solid #e3e3e3; font-size: 14px; }
+  .stats { display: flex; gap: 12px; flex-wrap: wrap; }
+  .stat { background: #eef2f8; padding: 10px 16px; border-radius: 6px; min-width: 110px; }
+  .stat b { display: block; font-size: 22px; }
+  .error { color: #b00020; }
+  .hidden { display: none; }
+</style>
+</head>
+<body>
+<header>
+  <strong>HireTrack</strong>
+  <button id="logoutBtn" class="hidden" onclick="logout()">Logout</button>
+</header>
+
+<main>
+  <!-- LOGIN -->
+  <div id="authBox" class="card">
+    <h2>Login or Register</h2>
+    <input id="username" placeholder="Username">
+    <input id="email" placeholder="Email (register only)">
+    <input id="password" type="password" placeholder="Password (8+ chars)">
+    <button onclick="login()">Login</button>
+    <button onclick="register()">Register</button>
+    <p id="authMsg" class="error"></p>
+  </div>
+
+  <!-- APP -->
+  <div id="appBox" class="hidden">
+    <div class="card">
+      <h2>Your status</h2>
+      <div id="stats" class="stats"></div>
+    </div>
+
+    <div class="card">
+      <h2>Add a job</h2>
+      <input id="jobCompany" placeholder="Company name">
+      <input id="jobTitle" placeholder="Job title">
+      <input id="jobSkills" placeholder="Skills (comma separated)" size="30">
+      <button onclick="addJob()">Save job</button>
+    </div>
+
+    <div class="card">
+      <h2>Add an application</h2>
+      <select id="appJob"></select>
+      <input id="appDate" type="date">
+      <button onclick="addApplication()">Save application</button>
+    </div>
+
+    <div class="card">
+      <h2>Applications</h2>
+      <table>
+        <thead><tr><th>Job</th><th>Status</th><th>Applied</th><th>Match</th></tr></thead>
+        <tbody id="appRows"></tbody>
+      </table>
+    </div>
+
+    <div class="card">
+      <h2>Follow up (no update for 7+ days)</h2>
+      <div id="followups">Nothing to follow up.</div>
+    </div>
+
+    <p id="msg" class="error"></p>
+  </div>
+</main>
+
+<script>
+const API = "/api";
+let token = localStorage.getItem("token");
+
+function esc(text) {
+  const d = document.createElement("div");
+  d.textContent = text;
+  return d.innerHTML;
+}
+
+async function api(path, options = {}, auth = true) {
+  const headers = { "Content-Type": "application/json" };
+  if (auth && token) headers["Authorization"] = "Bearer " + token;
+  const res = await fetch(API + path, { ...options, headers });
+  if (res.status === 401 && auth) { logout(); throw new Error("Please log in again."); }
+  const data = res.status === 204 ? null : await res.json();
+  if (!res.ok) throw new Error(JSON.stringify(data));
+  return data;
+}
+
+async function login() {
+  try {
+    const data = await api("/auth/login/", {
+      method: "POST",
+      body: JSON.stringify({
+        username: document.getElementById("username").value,
+        password: document.getElementById("password").value,
+      }),
+    }, false);
+    token = data.access;
+    localStorage.setItem("token", token);
+    document.getElementById("authMsg").textContent = "";
+    showApp();
+  } catch (e) {
+    document.getElementById("authMsg").textContent = "Login failed: " + e.message;
+  }
+}
+
+async function register() {
+  try {
+    await api("/auth/register/", {
+      method: "POST",
+      body: JSON.stringify({
+        username: document.getElementById("username").value,
+        email: document.getElementById("email").value,
+        password: document.getElementById("password").value,
+      }),
+    }, false);
+    await login();
+  } catch (e) {
+    document.getElementById("authMsg").textContent = "Register failed: " + e.message;
+  }
+}
+
+function logout() {
+  token = null;
+  localStorage.removeItem("token");
+  document.getElementById("authBox").classList.remove("hidden");
+  document.getElementById("appBox").classList.add("hidden");
+  document.getElementById("logoutBtn").classList.add("hidden");
+}
+
+function showApp() {
+  document.getElementById("authBox").classList.add("hidden");
+  document.getElementById("appBox").classList.remove("hidden");
+  document.getElementById("logoutBtn").classList.remove("hidden");
+  document.getElementById("appDate").valueAsDate = new Date();
+  refresh();
+}
+
+function showError(e) {
+  document.getElementById("msg").textContent = e.message;
+}
+
+async function refresh() {
+  document.getElementById("msg").textContent = "";
+  try {
+    await Promise.all([loadStats(), loadJobs(), loadApplications(), loadFollowups()]);
+  } catch (e) { showError(e); }
+}
+
+async function loadStats() {
+  const s = await api("/analytics/");
+  const avg = s.avg_days_to_interview === null ? "-" : s.avg_days_to_interview;
+  document.getElementById("stats").innerHTML =
+    `<div class="stat"><b>${s.total_applications}</b>Total</div>` +
+    `<div class="stat"><b>${s.by_status.applied}</b>Applied</div>` +
+    `<div class="stat"><b>${s.by_status.interview}</b>Interview</div>` +
+    `<div class="stat"><b>${s.by_status.offer}</b>Offer</div>` +
+    `<div class="stat"><b>${s.by_status.rejected}</b>Rejected</div>` +
+    `<div class="stat"><b>${s.response_rate_percent}%</b>Response rate</div>` +
+    `<div class="stat"><b>${avg}</b>Avg days to interview</div>`;
+}
+
+async function loadJobs() {
+  const data = await api("/jobs/");
+  document.getElementById("appJob").innerHTML = data.results
+    .map(j => `<option value="${j.id}">${esc(j.title)} at ${esc(j.company_name)}</option>`)
+    .join("");
+}
+
+async function loadApplications() {
+  const data = await api("/applications/");
+  const statuses = ["applied", "interview", "offer", "rejected"];
+  document.getElementById("appRows").innerHTML = data.results.map(a => {
+    const options = statuses
+      .map(s => `<option value="${s}" ${s === a.status ? "selected" : ""}>${s}</option>`)
+      .join("");
+    return `<tr>
+      <td>${esc(a.job_title)}</td>
+      <td><select onchange="changeStatus(${a.id}, this.value)">${options}</select></td>
+      <td>${a.applied_date}</td>
+      <td><button class="small" onclick="showMatch(${a.job})">Match score</button></td>
+    </tr>`;
+  }).join("") || `<tr><td colspan="4">No applications yet.</td></tr>`;
+}
+
+async function loadFollowups() {
+  const data = await api("/followups/");
+  document.getElementById("followups").innerHTML = data.count
+    ? data.followups.map(f =>
+        `<div>${esc(f.job)} at ${esc(f.company)}: waiting ${f.days_waiting} days</div>`).join("")
+    : "Nothing to follow up.";
+}
+
+async function addJob() {
+  try {
+    const name = document.getElementById("jobCompany").value.trim();
+    const title = document.getElementById("jobTitle").value.trim();
+    const skills = document.getElementById("jobSkills").value
+      .split(",").map(s => s.trim()).filter(Boolean);
+    if (!name || !title) throw new Error("Enter a company name and a job title.");
+
+    // Find the company by name, or create it
+    const found = await api("/companies/?search=" + encodeURIComponent(name));
+    let company = found.results.find(c => c.name.toLowerCase() === name.toLowerCase());
+    if (!company) {
+      company = await api("/companies/", { method: "POST", body: JSON.stringify({ name }) });
+    }
+    await api("/jobs/", {
+      method: "POST",
+      body: JSON.stringify({ company: company.id, title, required_skills: skills }),
+    });
+    ["jobCompany", "jobTitle", "jobSkills"].forEach(id => document.getElementById(id).value = "");
+    refresh();
+  } catch (e) { showError(e); }
+}
+
+async function addApplication() {
+  try {
+    const job = document.getElementById("appJob").value;
+    if (!job) throw new Error("Add a job first.");
+    await api("/applications/", {
+      method: "POST",
+      body: JSON.stringify({ job: Number(job), applied_date: document.getElementById("appDate").value }),
+    });
+    refresh();
+  } catch (e) { showError(e); }
+}
+
+async function changeStatus(id, status) {
+  try {
+    await api(`/applications/${id}/`, { method: "PATCH", body: JSON.stringify({ status }) });
+    refresh();
+  } catch (e) { showError(e); }
+}
+
+async function showMatch(jobId) {
+  try {
+    const r = await api(`/jobs/${jobId}/match/`);
+    alert(
+      `Match score for ${r.job}: ${r.score}%\n\n` +
+      `You have: ${r.matched.join(", ") || "none"}\n` +
+      `Missing: ${r.missing.join(", ") || "none"}`
+    );
+  } catch (e) { showError(e); }
+}
+
+if (token) showApp();
+</script>
+</body>
+</html>
