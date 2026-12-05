@@ -63,6 +63,13 @@
     </div>
 
     <div class="card">
+      <h2>Upload resume (PDF)</h2>
+      <input id="resumeFile" type="file" accept=".pdf">
+      <button onclick="uploadResume()">Upload</button>
+      <p id="resumeMsg"></p>
+    </div>
+
+    <div class="card">
       <h2>Applications</h2>
       <table>
         <thead><tr><th>Job</th><th>Status</th><th>Applied</th><th>Match</th></tr></thead>
@@ -238,6 +245,50 @@ async function addApplication() {
     refresh();
   } catch (e) { showError(e); }
 }
+
+async function uploadResume() {
+  const msg = document.getElementById("resumeMsg");
+  const file = document.getElementById("resumeFile").files[0];
+  if (!file) { msg.textContent = "Choose a PDF first."; return; }
+  const form = new FormData();
+  form.append("file", file);
+  try {
+    const res = await fetch(API + "/resumes/", {
+      method: "POST",
+      headers: { "Authorization": "Bearer " + token },
+      body: form,
+    });
+    const data = await res.json();
+    if (!res.ok) throw new Error(JSON.stringify(data));
+    msg.textContent = "Uploaded. Skills found: " + (data.extracted_skills.join(", ") || "none");
+  } catch (e) {
+    msg.textContent = "Upload failed: " + e.message;
+  }
+}
+
+    
+
+async function uploadResume() {
+  const msg = document.getElementById("resumeMsg");
+  const file = document.getElementById("resumeFile").files[0];
+  if (!file) { msg.textContent = "Choose a PDF first."; return; }
+  const form = new FormData();
+  form.append("file", file);
+  try {
+    const res = await fetch(API + "/resumes/", {
+      method: "POST",
+      headers: { "Authorization": "Bearer " + token },
+      body: form,
+    });
+    const data = await res.json();
+    if (!res.ok) throw new Error(JSON.stringify(data));
+    msg.textContent = "Uploaded. Skills found: " + (data.extracted_skills.join(", ") || "none");
+  } catch (e) {
+    msg.textContent = "Upload failed: " + e.message;
+  }
+}
+
+    
 
 async function changeStatus(id, status) {
   try {
